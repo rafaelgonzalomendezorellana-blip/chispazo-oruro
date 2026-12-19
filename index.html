@@ -19,6 +19,7 @@
       --ink: #f5f3e8;
       --muted: #aeb39e;
       --green: #58d68a;
+      --red: #ff6b5a;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
@@ -56,7 +57,7 @@
       { id: 'ducha', icon: '🚿', title: 'Instalación ducha', rango: 'Bs. 120–180', desc: 'Ducha eléctrica nueva o reemplazo' },
       { id: 'tablero', icon: '🧰', title: 'Tablero / breakers', rango: 'Bs. 80–120', desc: 'Breaker que salta o tablero caliente' },
       { id: 'focos', icon: '💡', title: 'Focos / tomacorrientes', rango: 'Bs. 60–90', desc: 'Puntos sin luz, enchufe quemado' },
-      { id: 'nueva', icon: '🏠', title: 'Instalación nueva', rango: 'Según metraje', desc: 'Cableado, puntos y acometida' },
+      { id: 'nueva', icon: '🏠', title: 'Instalación nueva', rango: 'Bs. 100/punto*', desc: 'Con ductos existentes (*picado aparte)' },
       { id: 'otro', icon: '🛠️', title: 'Otro', rango: 'A estimar con foto', desc: 'Cuéntanos qué está pasando' }
     ];
 
@@ -69,28 +70,35 @@
       ['Revisión + diagnóstico (diurno)', `Bs. ${CONFIG.precioRevisionBase}`],
       ['Ducha eléctrica', 'Bs. 120–180'],
       ['Cambio de breaker', 'Bs. 80–120'],
-      ['Punto eléctrico', 'Bs. 60–90'],
+      ['Punto eléctrico (reparación)', 'Bs. 60–90'],
+      ['Cableado interno (ductos existentes)', 'Bs. 100/punto'],
       ['Cortocircuito urgente / nocturno', 'Bs. 100–150']
     ];
 
-    const STORAGE_KEY = 'chispazo_oruro_cliente_v2';
+    const STORAGE_CLIENT = 'chispazo_oruro_cliente_v3';
+    const STORAGE_TECH = 'chispazo_oruro_tech_historico_v1';
 
-    function cargarPedidos() {
+    const params = new URLSearchParams(window.location.search);
+    const MODO_TECH = params.get('tech') === '1';
+
+    function leerStorage(key, fallback) {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) return JSON.parse(raw);
-      } catch {}
-      return [];
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
     }
 
-    function guardarPedidos(lista) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(lista)); } catch {}
+    function guardarStorage(key, data) {
+      try { localStorage.setItem(key, JSON.stringify(data)); } catch {}
     }
 
     const state = {
       vista: 'inicio', // inicio | pedir | tarifas
       paso: 0,         // 0..4
-      pedidos: cargarPedidos(),
+      pedidos: leerStorage(STORAGE_CLIENT, []),
+      historico: leerStorage(STORAGE_TECH, []),
       activoId: null,
       categoriaId: 'corto',
       descripcion: '',
@@ -104,6 +112,7 @@
       criterios: ['Puntualidad', 'Explicación clara', 'Orden y limpieza'],
       calificado: false,
       enviadoWa: false,
+      filtroEstado: 'todos',
       aviso: ''
     };
 
@@ -164,7 +173,7 @@
         await navigator.clipboard.writeText(texto);
         mostrarAviso(`Resumen ${p.id} copiado.`);
       } catch {
-        mostrarAviso('No se pudo copiar automático; usá el botón de WhatsApp.');
+        mostrarAviso('No se pudo copiar automático.');
       }
     }
 
@@ -177,7 +186,10 @@
       render();
     }
 
-    function renderHeader(mostrarVolver = false) {
+    // =====================================================
+    // HEADER & NAV (CLIENTE)
+    // =====================================================
+    function renderHeader(mostrarVolver = false, subtitulo = `${CONFIG.ciudad} · Atención a clientes`) {
       return `
         <header class="sticky top-0 z-30 bg-[var(--bg)]/95 backdrop-blur border-b border-[var(--line)]">
           <div class="px-4 h-[62px] flex items-center justify-between">
@@ -189,10 +201,12 @@
               <div class="w-8 h-8 rounded-lg bg-[var(--yellow)] text-black grid place-items-center font-black">⚡</div>
               <div class="leading-none">
                 <p class="font-black tracking-tight">${CONFIG.nombreApp}</p>
-                <p class="text-[11px] text-[var(--muted)]">${CONFIG.ciudad} · Atención a clientes</p>
+                <p class="text-[11px] text-[var(--muted)]">${subtitulo}</p>
               </div>
             </div>
-            <span class="text-[11px] px-2 py-1 rounded-full bg-[#20301d] text-[#a9efb8] border border-[#315a38]">● Disponible</span>
+            <span class="text-[11px] px-2 py-1 rounded-full bg-[#20301d] text-[#a9efb8] border border-[#315a38]">
+              ${MODO_TECH ? '● Privado' : '● Disponible'}
+            </span>
           </div>
         </header>
       `;
@@ -219,6 +233,9 @@
       `;
     }
 
+    // =====================================================
+    // VISTAS CLIENTE
+    // =====================================================
     function renderInicio() {
       const msgDirecto = `Hola ${CONFIG.tecnico}, necesito un electricista en ${CONFIG.ciudad}.`;
       return `
@@ -274,7 +291,7 @@
     }
 
     function renderPedir() {
-      const nombresPaso = ['Categoría', 'Detalle + foto', 'Pre-cotizar', 'Seguimiento', 'Cierre'];
+      const nombresPaso = ['Categoría', 'Detalle + foto', 'Enviar WA', 'Coordinación', 'Cierre'];
       const pct = ((state.paso + 1) / 5) * 100;
       const p = getPedido();
       let contenido = '';
@@ -305,7 +322,7 @@
           <textarea id="inpDesc" rows="3" placeholder="Ej: Salta el breaker de luces de noche o hay olor a quemado."
             class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm">${state.descripcion}</textarea>
 
-          <label class="block mt-4 text-sm font-bold">Foto de referencia (tablero, enchufe o ducha)</label>
+          <label class="block mt-4 text-sm font-bold">Foto de referencia (opcional)</label>
           <input type="file" accept="image/*" onchange="leerFoto(this)"
             class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-2.5 text-xs text-[var(--muted)]" />
           ${state.fotoPreview ? `
@@ -313,7 +330,7 @@
               <img src="${state.fotoPreview}" alt="Vista previa" class="w-14 h-14 rounded-xl object-cover border border-[var(--line)]" />
               <div class="min-w-0">
                 <p class="text-xs font-bold truncate">${state.fotoNombre}</p>
-                <p class="text-[11px] text-[#a9efb8]">Lista para adjuntar en WhatsApp</p>
+                <p class="text-[11px] text-[#a9efb8]">Adjuntala al abrir WhatsApp</p>
               </div>
             </div>
           ` : ''}
@@ -339,8 +356,8 @@
       } else if (state.paso === 2 && p) {
         const waHref = urlWhatsApp(mensajeSolicitud(p));
         contenido = `
-          <h1 class="text-[28px] font-black leading-tight mt-5">Estimación previa y envío</h1>
-          <p class="text-sm text-[var(--muted)]">Copiá el resumen o enviá directo por WhatsApp para recibir tu costo aproximado.</p>
+          <h1 class="text-[28px] font-black leading-tight mt-5">Listo para enviar</h1>
+          <p class="text-sm text-[var(--muted)]">Tocá el botón verde para enviar tu solicitud y recibir cotización.</p>
 
           <div class="mt-4 rounded-[28px] bg-[var(--surface)] border border-[var(--line)] p-4 space-y-3">
             <div class="flex justify-between items-center">
@@ -359,28 +376,25 @@
                 <b class="text-white">${p.rango}</b>
               </div>
             </div>
-            <p class="text-xs text-[var(--muted)]">⚠ Estimación referencial sujeta a verificación en sitio (repuestos y cableado oculto aparte).</p>
+            <p class="text-xs text-[var(--muted)]">⚠ Estimación referencial sujeta a verificación en sitio (repuestos y picado extra aparte).</p>
           </div>
 
-          <button onclick="copiarResumen(getPedido())"
-            class="mt-4 w-full py-3.5 rounded-2xl bg-[var(--surface-2)] border border-[var(--yellow)] text-[var(--yellow)] font-black text-sm">
-            Copiar resumen ${p.id}
-          </button>
-
-          <a href="${waHref}" target="_blank" rel="noopener noreferrer" onclick="state.enviadoWa=true; render();"
-            class="mt-3 block text-center w-full bg-[var(--green)] text-black font-black py-4 rounded-2xl">
-            Enviar solicitud por WhatsApp (70427615) ↗
+          <a href="${waHref}" target="_blank" rel="noopener noreferrer" onclick="irACoordinacion()"
+            class="mt-5 block text-center w-full bg-[var(--green)] text-black font-black py-4 rounded-2xl text-base shadow-lg">
+            Enviar solicitud por WhatsApp ↗
           </a>
           <p class="mt-2 text-[11px] text-center text-[var(--muted)]">
-            ${p.fotoNombre ? `Recordá adjuntar <b>${p.fotoNombre}</b> en el chat de WhatsApp.` : 'Si tenés foto, adjuntala en WhatsApp para afinar el costo.'}
+            ${p.fotoNombre ? `Al abrir WhatsApp, adjuntá <b>${p.fotoNombre}</b>.` : 'Si tenés foto, podés adjuntarla en el mismo chat.'}
           </p>
 
-          <button onclick="state.paso=3; render();" class="mt-3 w-full py-3.5 rounded-2xl bg-[var(--surface)] border border-[var(--line)] font-bold text-sm">
-            Ya envié el mensaje · Ver seguimiento →
-          </button>
+          <div class="mt-5 text-center">
+            <button onclick="copiarResumen(getPedido())" class="text-xs font-bold text-[var(--muted)] underline underline-offset-4">
+              Copiar texto manualmente (${p.id})
+            </button>
+          </div>
         `;
       } else if (state.paso === 3 && p) {
-        const waHref = urlWhatsApp(`Hola ${CONFIG.tecnico}, quiero compartir mi ubicación exacta para la solicitud ${p.id} en ${p.barrio}.`);
+        const waHref = urlWhatsApp(`Hola ${CONFIG.tecnico}, te comparto mi ubicación exacta para la solicitud ${p.id} en ${p.barrio}.`);
         contenido = `
           <div class="flex justify-between items-start mt-5">
             <div>
@@ -393,14 +407,12 @@
           <div class="mt-4 bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4 space-y-2 text-sm">
             <p class="font-bold">${p.categoria} · <span class="text-[var(--yellow)]">${p.rango}</span></p>
             <p class="text-[var(--muted)]">${p.ubicacion || p.barrio}</p>
-            <p class="text-xs ${state.enviadoWa ? 'text-[#a9efb8]' : 'text-[var(--yellow)]'}">
-              ${state.enviadoWa ? '✓ Resumen enviado a WhatsApp 70427615' : '⚠ Recordá tocar "Enviar por WhatsApp" para recibir tu cotización previa.'}
-            </p>
+            <p class="text-xs text-[#a9efb8]">✓ Solicitud abierta en WhatsApp (70427615).</p>
           </div>
 
           <a href="${waHref}" target="_blank" rel="noopener noreferrer"
             class="mt-4 block text-center w-full bg-[var(--green)] text-black font-black py-4 rounded-2xl">
-            Enviar ubicación por WhatsApp ↗
+            Enviar ubicación exacta por WhatsApp ↗
           </a>
 
           <div class="grid grid-cols-2 gap-3 mt-4">
@@ -494,12 +506,173 @@
           <ul class="mt-4 space-y-2 text-sm">
             <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ Bs. ${CONFIG.precioRevisionBase} cubren revisión y diagnóstico inicial (pasaje + tiempo).</li>
             <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ La cotización con foto es orientativa y se confirma antes de ejecutar.</li>
+            <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ En cableado interior, el picado de pared adicional se cotiza según distancia.</li>
             <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ Garantía de ${CONFIG.garantiaDias} días sobre la mano de obra.</li>
           </ul>
         </main>
       `;
     }
 
+    // =====================================================
+    // VISTA PRIVADA TÉCNICO (?tech=1)
+    // =====================================================
+    function extraerCampo(texto, etiqueta) {
+      const re = new RegExp(`^${etiqueta}\\s*:\\s*(.+)$`, 'im');
+      const m = texto.match(re);
+      return m ? m[1].trim() : '';
+    }
+
+    function importarDesdeWhatsApp() {
+      const raw = (document.getElementById('inpWaPaste').value || '').trim();
+      if (!raw) return mostrarAviso('Pegá primero el mensaje de WhatsApp.');
+
+      const codigoMatch = raw.match(/P-\d+/i);
+      const id = extraerCampo(raw, 'Código') || (codigoMatch ? codigoMatch[0].toUpperCase() : 'P-' + Math.floor(300 + Math.random() * 699));
+      const categoria = extraerCampo(raw, 'Categoría') || 'Servicio eléctrico';
+      const rango = extraerCampo(raw, 'Estimación referencial') || 'A cotizar';
+      const barrio = extraerCampo(raw, 'Barrio') || 'Sin especificar';
+      const ubicacion = extraerCampo(raw, 'Dirección') || '';
+      const descripcion = extraerCampo(raw, 'Detalle') || raw;
+      const telefono = extraerCampo(raw, 'Mi celular') || '';
+
+      const registro = {
+        id,
+        fecha: new Date().toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' }),
+        categoria,
+        rango,
+        barrio,
+        ubicacion,
+        descripcion,
+        telefono,
+        estado: 'Pendiente',
+        montoFinal: '',
+        notas: ''
+      };
+
+      const idx = state.historico.findIndex(x => x.id === id);
+      if (idx >= 0) state.historico[idx] = { ...state.historico[idx], ...registro };
+      else state.historico.unshift(registro);
+
+      guardarStorage(STORAGE_TECH, state.historico);
+      document.getElementById('inpWaPaste').value = '';
+      mostrarAviso(`Orden ${id} guardada en tu histórico.`);
+    }
+
+    function actualizarOrden(id, campo, valor) {
+      const item = state.historico.find(x => x.id === id);
+      if (!item) return;
+      item[campo] = valor;
+      guardarStorage(STORAGE_TECH, state.historico);
+      if (campo === 'estado') render();
+    }
+
+    function eliminarOrden(id) {
+      state.historico = state.historico.filter(x => x.id !== id);
+      guardarStorage(STORAGE_TECH, state.historico);
+      mostrarAviso(`Orden ${id} eliminada.`);
+    }
+
+    function exportarRespaldoJson() {
+      const blob = new Blob([JSON.stringify(state.historico, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `chispazo-historico-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function renderTech() {
+      const filtrados = state.filtroEstado === 'todos'
+        ? state.historico
+        : state.historico.filter(x => x.estado === state.filtroEstado);
+
+      const totalCerrado = state.historico
+        .filter(x => x.estado === 'Cerrado')
+        .reduce((acc, x) => acc + (Number(x.montoFinal) || 0), 0);
+
+      return `
+        ${renderHeader(false, 'Histórico privado · Solo en este navegador')}
+        <main class="px-4 pt-4 fade pb-10">
+          <div class="rounded-3xl bg-[var(--surface-2)] border border-[var(--line)] p-4">
+            <p class="text-xs font-black text-[var(--yellow)]">PANEL PRIVADO (?tech=1)</p>
+            <h1 class="text-2xl font-black mt-1">Importar desde WhatsApp</h1>
+            <p class="text-xs text-[var(--muted)] mt-1">Pegá el mensaje que te llegó al 70427615 para registrar la orden en tu localStorage.</p>
+            <textarea id="inpWaPaste" rows="4" placeholder="Pegá aquí el texto completo del cliente (Código: P-xxx, Categoría, Barrio, Detalle...)"
+              class="mt-3 w-full bg-[var(--bg)] border border-[var(--line)] rounded-2xl p-3 text-xs"></textarea>
+            <button onclick="importarDesdeWhatsApp()" class="mt-3 w-full bg-[var(--yellow)] text-black font-black py-3.5 rounded-2xl text-sm">
+              Analizar y guardar en mi histórico
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 mt-4">
+            <div class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-center">
+              <p class="text-xl font-black">${state.historico.length}</p>
+              <p class="text-[11px] text-[var(--muted)]">Órdenes guardadas</p>
+            </div>
+            <div class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-center">
+              <p class="text-xl font-black text-[var(--yellow)]">Bs. ${totalCerrado}</p>
+              <p class="text-[11px] text-[var(--muted)]">Cerrado registrado</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-2 mt-4">
+            <select onchange="state.filtroEstado=this.value; render();"
+              class="bg-[var(--surface)] border border-[var(--line)] rounded-xl px-3 py-2 text-xs font-bold">
+              ${['todos', 'Pendiente', 'Cotizado', 'En sitio', 'Cerrado'].map(e => `
+                <option value="${e}" ${state.filtroEstado === e ? 'selected' : ''}>${e === 'todos' ? 'Todos los estados' : e}</option>
+              `).join('')}
+            </select>
+            <button onclick="exportarRespaldoJson()" class="px-3 py-2 rounded-xl bg-[var(--surface)] border border-[var(--line)] text-xs font-bold">
+              Exportar JSON
+            </button>
+          </div>
+
+          <div class="mt-4 space-y-3">
+            ${filtrados.length === 0 ? `
+              <p class="text-center text-sm text-[var(--muted)] py-8">Todavía no hay órdenes guardadas en este navegador.</p>
+            ` : filtrados.map(item => `
+              <article class="bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4 space-y-2">
+                <div class="flex justify-between items-start gap-2">
+                  <div>
+                    <span class="text-xs font-black text-[var(--yellow)]">${item.id}</span>
+                    <span class="text-[11px] text-[var(--muted)] ml-2">${item.fecha || ''}</span>
+                  </div>
+                  <button onclick="eliminarOrden('${item.id}')" class="text-[11px] text-[var(--red)] font-bold">Borrar</button>
+                </div>
+                <p class="font-bold text-sm">${item.categoria} · ${item.barrio}</p>
+                <p class="text-xs text-[var(--muted)]">${item.descripcion}</p>
+                ${item.ubicacion ? `<p class="text-[11px] text-[var(--muted)]">📍 ${item.ubicacion}</p>` : ''}
+                ${item.telefono ? `<p class="text-[11px] text-[#a9efb8]">📞 ${item.telefono}</p>` : ''}
+
+                <div class="grid grid-cols-2 gap-2 pt-2">
+                  <select onchange="actualizarOrden('${item.id}','estado',this.value)"
+                    class="bg-[var(--bg)] border border-[var(--line)] rounded-xl px-2.5 py-2 text-xs font-bold">
+                    ${['Pendiente', 'Cotizado', 'En sitio', 'Cerrado'].map(e => `
+                      <option ${item.estado === e ? 'selected' : ''}>${e}</option>
+                    `).join('')}
+                  </select>
+                  <input inputmode="numeric" placeholder="Monto final (Bs.)" value="${item.montoFinal || ''}"
+                    onchange="actualizarOrden('${item.id}','montoFinal',this.value)"
+                    class="bg-[var(--bg)] border border-[var(--line)] rounded-xl px-2.5 py-2 text-xs font-bold" />
+                </div>
+                <input placeholder="Notas (ej. picado extra, breaker 20A, pagó QR)" value="${item.notas || ''}"
+                  onchange="actualizarOrden('${item.id}','notas',this.value)"
+                  class="w-full bg-[var(--bg)] border border-[var(--line)] rounded-xl px-2.5 py-2 text-xs" />
+              </article>
+            `).join('')}
+          </div>
+
+          <button onclick="window.location.href=window.location.pathname"
+            class="mt-6 w-full py-3 rounded-2xl border border-dashed border-[var(--line)] text-xs font-bold text-[var(--muted)]">
+            Ver como cliente (salir de ?tech=1)
+          </button>
+        </main>
+      `;
+    }
+
+    // =====================================================
+    // ACCIONES CLIENTE
+    // =====================================================
     function accionVolver() {
       if (state.vista === 'pedir' && state.paso > 0) {
         state.paso -= 1;
@@ -538,9 +711,17 @@
       state.calificado = false;
       state.pedidos.unshift(pedido);
       state.activoId = id;
-      guardarPedidos(state.pedidos);
+      guardarStorage(STORAGE_CLIENT, state.pedidos);
       state.paso = 2;
       render();
+    }
+
+    function irACoordinacion() {
+      state.enviadoWa = true;
+      setTimeout(() => {
+        state.paso = 3;
+        render();
+      }, 400);
     }
 
     function confirmarCierre(id) {
@@ -551,19 +732,24 @@
         p.criterios = [...state.criterios];
       }
       state.calificado = true;
-      guardarPedidos(state.pedidos);
+      guardarStorage(STORAGE_CLIENT, state.pedidos);
       mostrarAviso('Calificación guardada.');
     }
 
     function render() {
+      const toast = state.aviso
+        ? `<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-[var(--yellow)] text-black text-xs font-black px-4 py-2 rounded-full shadow-xl">${state.aviso}</div>`
+        : '';
+
+      if (MODO_TECH) {
+        document.getElementById('app').innerHTML = toast + renderTech();
+        return;
+      }
+
       let body = '';
       if (state.vista === 'inicio') body = renderInicio();
       else if (state.vista === 'pedir') body = renderPedir();
       else body = renderTarifas();
-
-      const toast = state.aviso
-        ? `<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-[var(--yellow)] text-black text-xs font-black px-4 py-2 rounded-full shadow-xl">${state.aviso}</div>`
-        : '';
 
       document.getElementById('app').innerHTML = toast + body + renderNav();
     }
