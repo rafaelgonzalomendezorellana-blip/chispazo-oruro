@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0c07" />
+  <title>CHISPAZO · Electricistas a domicilio · Oruro</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg: #0a0c07;
+      --surface: #151811;
+      --surface-2: #1d2116;
+      --line: #30351f;
+      --yellow: #ffd400;
+      --ink: #f5f3e8;
+      --muted: #aeb39e;
+      --green: #58d68a;
+      --red: #ff6b5a;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      background: #050603;
+      color: var(--ink);
+      font-family: 'Archivo', system-ui, sans-serif;
+    }
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--yellow) !important;
+      box-shadow: 0 0 0 3px rgba(255, 212, 0, 0.16);
+    }
+    .fade { animation: fade .22s ease both; }
+    @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  </style>
+</head>
+<body>
+  <div id="app" class="mx-auto max-w-[470px] min-h-[100dvh] relative border-x border-[var(--line)] bg-[var(--bg)] pb-28"></div>
+
+  <script>
+    const CONFIG = {
+      nombreApp: 'CHISPAZO',
+      ciudad: 'Oruro',
+      tecnico: 'Gonzalo Mendez',
+      inicialTecnico: 'G',
+      whatsappTecnico: '59170427615',
+      precioVisitaBase: 70,
+      tiempoLlegadaMin: 35,
+      garantiaDias: 15,
+      comisionFutura: '12%'
+    };
+
+    const CATEGORIAS = [
+      { id: 'corto', icon: '⚡', title: 'Cortocircuito urgente', desc: 'Chispas, olor a quemado o corte total' },
+      { id: 'ducha', icon: '🚿', title: 'Instalación ducha', desc: 'Ducha eléctrica nueva o reemplazo' },
+      { id: 'tablero', icon: '🧰', title: 'Tablero / breakers', desc: 'Breaker que salta o tablero caliente' },
+      { id: 'focos', icon: '💡', title: 'Focos / tomacorrientes', desc: 'Puntos sin luz, enchufe quemado' },
+      { id: 'nueva', icon: '🏠', title: 'Instalación nueva', desc: 'Cableado, puntos y acometida' },
+      { id: 'otro', icon: '🛠️', title: 'Otro', desc: 'Cuéntanos qué está pasando' }
+    ];
+
+    const BARRIOS = [
+      'Centro', 'San Pedro', 'Villa Aurora', 'Ciudadela',
+      'Ferroviaria', 'Sajama', 'Vinto', 'Huajara', 'Otro barrio'
+    ];
+
+    const TARIFARIO = [
+      ['Visita + diagnóstico (diurno)', `Bs. ${CONFIG.precioVisitaBase}`],
+      ['Ducha eléctrica', 'Bs. 120–180'],
+      ['Cambio de breaker', 'Bs. 80–120'],
+      ['Punto eléctrico', 'Bs. 60–90'],
+      ['Cortocircuito urgente', 'Bs. 100–150']
+    ];
+
+    const STORAGE_KEY = 'chispazo_oruro_solicitudes_v1';
+
+    function cargarSolicitudes() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) return JSON.parse(raw);
+      } catch {}
+      return [
+        {
+          id: 'P-241',
+          categoria: 'Cortocircuito urgente',
+          barrio: 'Centro',
+          ubicacion: 'Av. 6 de Octubre entre Ayacucho y Pagador',
+          descripcion: 'Cortocircuito en cocina, salta el breaker térmico.',
+          telefono: '',
+          estado: 'nueva',
+          precio: CONFIG.precioVisitaBase,
+          llegadaMin: CONFIG.tiempoLlegadaMin,
+          extraMonto: 0,
+          extraNota: '',
+          extraEstado: 'ninguno',
+          urgente: true,
+          creado: new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })
+        }
+      ];
+    }
+
+    function guardarSolicitudes(lista) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(lista)); } catch {}
+    }
+
+    const state = {
+      vista: 'inicio',
+      paso: 0,
+      tabTech: 'nuevas',
+      solicitudes: cargarSolicitudes(),
+      activaId: null,
+      categoriaId: 'corto',
+      descripcion: '',
+      barrio: 'Centro',
+      ubicacion: '',
+      telefono: '',
+      metodoPago: 'QR',
+      calificacion: 5,
+      criterios: ['Puntualidad', 'Explicación clara', 'Orden y limpieza'],
+      calificado: false,
+      cotPrecio: String(CONFIG.precioVisitaBase),
+      cotLlegada: String(CONFIG.tiempoLlegadaMin),
+      cotNota: 'Visita + diagnóstico. Si requiere repuesto o trabajo extra, se aprueba antes de empezar.',
+      extraMonto: '',
+      extraNota: '',
+      aviso: ''
+    };
+
+    function getActiva() {
+      return state.solicitudes.find(s => s.id === state.activaId) || state.solicitudes[0] || null;
+    }
+
+    function urlWhatsApp(texto) {
+      return `https://wa.me/${CONFIG.whatsappTecnico}?text=${encodeURIComponent(texto)}`;
+    }
+
+    function setVista(v, paso = 0) {
+      state.vista = v;
+      state.paso = paso;
+      state.aviso = '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    }
+
+    function mostrarAviso(msg) {
+      state.aviso = msg;
+      render();
+      setTimeout(() => {
+        if (state.aviso === msg) { state.aviso = ''; render(); }
+      }, 3200);
+    }
+
+    function toggleCriterio(nombre) {
+      if (state.criterios.includes(nombre)) {
+        state.criterios = state.criterios.filter(x => x !== nombre);
+      } else {
+        state.criterios.push(nombre);
+      }
+      render();
+    }
+
+    function renderHeader(mostrarVolver = false) {
+      return `
+        <header class="sticky top-0 z-30 bg-[var(--bg)]/95 backdrop-blur border-b border-[var(--line)]">
+          <div class="px-4 h-[62px] flex items-center justify-between">
+            <div class="flex items-center gap-2 min-w-0">
+              ${mostrarVolver ? `
+                <button onclick="accionVolver()" aria-label="Volver"
+                  class="w-9 h-9 grid place-items-center rounded-full bg-[var(--surface)] border border-[var(--line)] text-sm font-black">←</button>
+              ` : ''}
+              <div class="w-8 h-8 rounded-lg bg-[var(--yellow)] text-black grid place-items-center font-black">⚡</div>
+              <div class="leading-none">
+                <p class="font-black tracking-tight">${CONFIG.nombreApp}</p>
+                <p class="text-[11px] text-[var(--muted)]">${CONFIG.ciudad} · Electricistas a domicilio</p>
+              </div>
+            </div>
+            <span class="text-[11px] px-2 py-1 rounded-full bg-[#20301d] text-[#a9efb8] border border-[#315a38]">● En línea</span>
+          </div>
+        </header>
+      `;
+    }
+
+    function renderNav() {
+      const items = [
+        { id: 'inicio', icon: '⌂', label: 'Inicio' },
+        { id: 'cliente', icon: '👤', label: 'Cliente' },
+        { id: 'electricista', icon: '🧰', label: 'Electricista' },
+        { id: 'estructura', icon: '📋', label: 'Tarifas' }
+      ];
+      return `
+        <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[470px] z-40 bg-[#11130d]/95 backdrop-blur border-t border-[var(--line)] pb-[env(safe-area-inset-bottom)]">
+          <div class="grid grid-cols-4 px-1 py-2">
+            ${items.map(it => `
+              <button onclick="setVista('${it.id}', 0)"
+                class="flex flex-col items-center gap-0.5 py-1 rounded-lg text-[11px] font-bold ${state.vista === it.id ? 'text-[var(--yellow)]' : 'text-[var(--muted)]'}">
+                <span class="text-base leading-none">${it.icon}</span>
+                <span>${it.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </nav>
+      `;
+    }
+
+    function renderInicio() {
+      return `
+        ${renderHeader(false)}
+        <main class="px-4 pt-5 fade">
+          <div class="relative overflow-hidden rounded-[28px] bg-[var(--yellow)] text-black p-5 min-h-[205px]">
+            <div class="absolute -right-8 -top-8 w-40 h-40 rounded-full border-[18px] border-black/10"></div>
+            <div class="absolute right-8 top-14 text-[82px] leading-none opacity-90">⚡</div>
+            <p class="text-xs font-black tracking-[.18em]">${CONFIG.ciudad.toUpperCase()} · SERVICIO HOY</p>
+            <h1 class="mt-3 text-[38px] leading-[.94] font-black tracking-[-.04em] max-w-[270px]">¿Se cortó la luz? Lo resolvemos.</h1>
+            <p class="mt-3 text-sm font-semibold max-w-[250px]">Precio claro antes de empezar y garantía de ${CONFIG.garantiaDias} días.</p>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <span class="bg-black text-white text-xs font-bold px-3 py-2 rounded-full">Llegada ~${CONFIG.tiempoLlegadaMin} min</span>
+              <span class="bg-white/80 text-xs font-bold px-3 py-2 rounded-full">Bs. ${CONFIG.precioVisitaBase} visita</span>
+            </div>
+          </div>
+
+          <h2 class="mt-6 text-lg font-extrabold">¿Cómo querés entrar?</h2>
+          <div class="mt-3 space-y-3">
+            <button onclick="setVista('cliente', 0)" class="w-full text-left bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4 flex items-center gap-4 hover:border-[var(--yellow)]">
+              <span class="text-3xl">🏠</span>
+              <span class="flex-1">
+                <b class="block text-lg">Soy cliente</b>
+                <span class="text-sm text-[var(--muted)]">Pedir un electricista a domicilio</span>
+              </span>
+              <span class="text-xl text-[var(--muted)]">›</span>
+            </button>
+            <button onclick="setVista('electricista', 0)" class="w-full text-left bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4 flex items-center gap-4 hover:border-[var(--yellow)]">
+              <span class="text-3xl">🧰</span>
+              <span class="flex-1">
+                <b class="block text-lg">Soy electricista</b>
+                <span class="text-sm text-[var(--muted)]">Ver solicitudes (${state.solicitudes.length}) y cotizar</span>
+              </span>
+              <span class="text-xl text-[var(--muted)]">›</span>
+            </button>
+          </div>
+
+          <div class="mt-5 rounded-3xl bg-[var(--surface-2)] p-4 flex gap-3 items-center">
+            <div class="w-12 h-12 rounded-full bg-[var(--yellow)] text-black grid place-items-center text-2xl font-black">${CONFIG.inicialTecnico}</div>
+            <div>
+              <p class="font-bold flex items-center gap-1">${CONFIG.tecnico} <span class="text-[var(--yellow)]">✔</span></p>
+              <p class="text-xs text-[var(--muted)]">Electricista verificado · 5.0 ★ · ${CONFIG.ciudad}</p>
+            </div>
+            <span class="ml-auto text-xs bg-[#20301d] text-green-300 px-2 py-1 rounded-full">Disponible</span>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 mt-4 text-center">
+            <div class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">
+              <p class="font-black text-lg">${CONFIG.tiempoLlegadaMin} min</p>
+              <p class="text-[11px] text-[var(--muted)]">Llegada prom.</p>
+            </div>
+            <div class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">
+              <p class="font-black text-lg">${CONFIG.garantiaDias} días</p>
+              <p class="text-[11px] text-[var(--muted)]">Garantía</p>
+            </div>
+            <div class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">
+              <p class="font-black text-lg">Bs. ${CONFIG.precioVisitaBase}</p>
+              <p class="text-[11px] text-[var(--muted)]">Visita base</p>
+            </div>
+          </div>
+
+          <button onclick="setVista('estructura', 0)" class="mt-5 w-full rounded-2xl border border-dashed border-[var(--line)] p-4 text-left">
+            <b>Ver tarifario y reglas clave →</b>
+            <p class="text-sm text-[var(--muted)]">Precios base en ${CONFIG.ciudad}, garantía y flujo completo.</p>
+          </button>
+        </main>
+      `;
+    }
+
+    function renderCliente() {
+      const nombresPaso = ['Categoría', 'Detalle', 'Cotización', 'En vivo', 'Finalizar'];
+      const pct = ((state.paso + 1) / 5) * 100;
+      const activa = getActiva();
+
+      let contenido = '';
+
+      if (state.paso === 0) {
+        contenido = `
+          <h1 class="text-[28px] leading-tight font-black mt-5">¿Qué necesitás arreglar?</h1>
+          <p class="text-sm text-[var(--muted)] mt-1">Elegí una categoría para pedir tu cotización.</p>
+          <div class="grid grid-cols-2 gap-3 mt-5">
+            ${CATEGORIAS.map(c => `
+              <button onclick="state.categoriaId='${c.id}'; render();"
+                class="text-left rounded-3xl p-4 border min-h-[132px] ${state.categoriaId === c.id ? 'bg-[var(--yellow)] text-black border-[var(--yellow)]' : 'bg-[var(--surface)] border-[var(--line)]'}">
+                <span class="text-3xl">${c.icon}</span>
+                <b class="block mt-4 leading-tight">${c.title}</b>
+                <span class="text-xs mt-1 block ${state.categoriaId === c.id ? 'text-black/70' : 'text-[var(--muted)]'}">${c.desc}</span>
+              </button>
+            `).join('')}
+          </div>
+          <button onclick="state.paso=1; render();" class="mt-5 w-full bg-[var(--yellow)] text-black font-black py-4 rounded-2xl">Siguiente →</button>
+        `;
+      } else if (state.paso === 1) {
+        contenido = `
+          <h1 class="text-[28px] leading-tight font-black mt-5">Detalle del problema</h1>
+          <p class="text-sm text-[var(--muted)]">Mientras más claro, más precisa la cotización.</p>
+
+          <label class="block mt-5 text-sm font-bold">Descripción</label>
+          <textarea id="inpDesc" rows="3" placeholder="Ej: Hay chispas en el enchufe de la cocina y salta el térmico."
+            class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm">${state.descripcion}</textarea>
+
+          <label class="block mt-4 text-sm font-bold">Barrio</label>
+          <select id="inpBarrio" class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm">
+            ${BARRIOS.map(b => `<option ${state.barrio === b ? 'selected' : ''}>${b}</option>`).join('')}
+          </select>
+
+          <label class="block mt-4 text-sm font-bold">Dirección / referencia</label>
+          <input id="inpUbi" value="${state.ubicacion}" placeholder="Ej: Av. 6 de Octubre entre Ayacucho y Pagador"
+            class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm" />
+
+          <label class="block mt-4 text-sm font-bold">Tu celular / WhatsApp (opcional)</label>
+          <input id="inpTel" value="${state.telefono}" inputmode="tel" placeholder="Ej: 7XXXXXXX"
+            class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm" />
+
+          <div class="grid grid-cols-[1fr_1.5fr] gap-3 mt-5">
+            <button onclick="state.paso=0; render();" class="py-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] font-bold">Volver</button>
+            <button onclick="crearSolicitudCliente()" class="py-4 rounded-2xl bg-[var(--yellow)] text-black font-black">Solicitar →</button>
+          </div>
+        `;
+      } else if (state.paso === 2 && activa) {
+        const msgWa = `Hola ${CONFIG.tecnico}, pedí un electricista por ${CONFIG.nombreApp} (${activa.id}).\nCategoría: ${activa.categoria}\nBarrio: ${activa.barrio}\nDirección: ${activa.ubicacion}\nDetalle: ${activa.descripcion}`;
+        contenido = `
+          <h1 class="text-[28px] font-black leading-tight mt-5">Tu cotización</h1>
+          <p class="text-sm text-[var(--muted)]">Precio claro antes de empezar · Pedido ${activa.id}.</p>
+
+          <div class="mt-4 rounded-[28px] bg-[var(--surface)] border border-[var(--line)] overflow-hidden">
+            <div class="p-4 flex gap-3 items-center">
+              <div class="w-14 h-14 rounded-2xl bg-[var(--yellow)] text-black grid place-items-center text-2xl font-black">${CONFIG.inicialTecnico}</div>
+              <div class="flex-1">
+                <p class="font-extrabold">${CONFIG.tecnico} <span class="text-[var(--yellow)]">✔</span></p>
+                <p class="text-xs text-[var(--muted)]">${CONFIG.ciudad} · 5.0 ★</p>
+              </div>
+              <span class="text-xs bg-[#20301d] text-green-300 px-2 py-1 rounded-full">Disponible</span>
+            </div>
+            <div class="mx-4 rounded-2xl bg-[var(--bg)] p-4 grid grid-cols-3 gap-2 text-center">
+              <div><p class="text-[10px] text-[var(--muted)]">VISITA</p><p class="font-black text-lg">Bs. ${activa.precio}</p></div>
+              <div><p class="text-[10px] text-[var(--muted)]">LLEGADA</p><p class="font-black text-lg">${activa.llegadaMin} min</p></div>
+              <div><p class="text-[10px] text-[var(--muted)]">GARANTÍA</p><p class="font-black text-lg">${CONFIG.garantiaDias} días</p></div>
+            </div>
+            <ul class="p-4 space-y-2 text-sm">
+              <li>✓ Revisión completa del punto afectado</li>
+              <li>✓ Diagnóstico explicado en simple</li>
+              <li>✓ Si cambia el precio, lo aprobás aquí antes de empezar</li>
+            </ul>
+            <div class="px-4 pb-4 space-y-2">
+              <button onclick="aceptarCotizacion('${activa.id}')" class="w-full bg-[var(--yellow)] text-black font-black py-4 rounded-2xl">Aceptar cotización</button>
+              <a href="${urlWhatsApp(msgWa)}" target="_blank" rel="noopener noreferrer"
+                class="block text-center w-full py-3 rounded-2xl bg-[#20301d] border border-[#315a38] text-[#a9efb8] font-bold text-sm">
+                Enviar por WhatsApp (70427615) ↗
+              </a>
+            </div>
+          </div>
+        `;
+      } else if (state.paso === 3 && activa) {
+        const msgWa = `Hola ${CONFIG.tecnico}, sobre el pedido ${activa.id} en ${activa.barrio}.`;
+        const total = Number(activa.precio) + (activa.extraEstado === 'aprobado' ? Number(activa.extraMonto) : 0);
+        contenido = `
+          <div class="flex justify-between items-start mt-5">
+            <div>
+              <h1 class="text-[28px] font-black leading-none">En camino</h1>
+              <p class="text-sm text-[var(--muted)] mt-2">${CONFIG.tecnico} va hacia ${activa.barrio}.</p>
+            </div>
+            <span class="bg-[var(--yellow)] text-black text-xs font-black px-3 py-2 rounded-full">~${activa.llegadaMin} MIN</span>
+          </div>
+
+          <div class="mt-4 bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4 space-y-2">
+            <p class="text-xs font-black text-[var(--muted)]">RESUMEN ${activa.id}</p>
+            <p class="font-bold">${activa.categoria}</p>
+            <p class="text-sm text-[var(--muted)]">${activa.ubicacion || activa.barrio}</p>
+            <p class="text-sm font-black text-[var(--yellow)]">Total acordado hasta ahora: Bs. ${total}</p>
+          </div>
+
+          ${activa.extraEstado === 'pendiente' ? `
+            <div class="mt-4 rounded-3xl bg-[#2b2307] border border-[var(--yellow)] p-4">
+              <p class="text-xs font-black text-[var(--yellow)]">APROBACIÓN DE TRABAJO EXTRA</p>
+              <p class="font-bold mt-1">Adicional: Bs. ${activa.extraMonto}</p>
+              <p class="text-sm text-[var(--muted)] mt-1">${activa.extraNota}</p>
+              <div class="grid grid-cols-2 gap-2 mt-3">
+                <button onclick="responderExtra('${activa.id}','rechazado')" class="py-3 rounded-xl bg-[var(--surface)] font-bold text-sm">Rechazar</button>
+                <button onclick="responderExtra('${activa.id}','aprobado')" class="py-3 rounded-xl bg-[var(--yellow)] text-black font-black text-sm">Aprobar</button>
+              </div>
+            </div>
+          ` : ''}
+
+          <a href="${urlWhatsApp(msgWa)}" target="_blank" rel="noopener noreferrer"
+            class="mt-4 block text-center w-full bg-[var(--green)] text-black font-black py-4 rounded-2xl">
+            Coordinar ubicación por WhatsApp ↗
+          </a>
+
+          <div class="grid grid-cols-2 gap-3 mt-4">
+            <button onclick="state.paso=2; render();" class="py-4 rounded-2xl bg-[var(--surface)] border border-[var(--line)] font-bold">Volver</button>
+            <button onclick="state.paso=4; render();" class="py-4 rounded-2xl bg-[var(--yellow)] text-black font-black">Finalizar →</button>
+          </div>
+        `;
+      } else if (state.paso === 4 && activa) {
+        const total = Number(activa.precio) + (activa.extraEstado === 'aprobado' ? Number(activa.extraMonto) : 0);
+        const msgGarantia = `Hola ${CONFIG.tecnico}, quiero consultar/activar la garantía de ${CONFIG.garantiaDias} días del pedido ${activa.id} en ${activa.barrio}.`;
+        contenido = `
+          <div class="text-center mt-5">
+            <div class="w-16 h-16 mx-auto rounded-full bg-[var(--yellow)] text-black grid place-items-center text-3xl font-black">✓</div>
+            <h1 class="text-[28px] font-black mt-3">Trabajo terminado</h1>
+            <p class="text-sm text-[var(--muted)]">Pedido ${activa.id} · ${activa.barrio}</p>
+          </div>
+
+          <div class="mt-5 bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4">
+            <p class="font-bold">${activa.categoria}</p>
+            <div class="grid grid-cols-2 gap-3 mt-4 text-sm">
+              <div class="bg-[var(--bg)] rounded-2xl p-3">
+                <span class="text-[var(--muted)] text-xs">TOTAL</span>
+                <b class="block text-xl text-[var(--yellow)]">Bs. ${total}</b>
+              </div>
+              <div class="bg-[var(--bg)] rounded-2xl p-3">
+                <span class="text-[var(--muted)] text-xs">GARANTÍA</span>
+                <b class="block text-xl">${CONFIG.garantiaDias} días</b>
+              </div>
+            </div>
+          </div>
+
+          <p class="font-bold mt-5">Método de pago</p>
+          <div class="grid grid-cols-2 gap-3 mt-2">
+            ${['Efectivo', 'QR'].map(m => `
+              <button onclick="state.metodoPago='${m}'; render();"
+                class="py-3.5 rounded-2xl border font-bold ${state.metodoPago === m ? 'bg-[var(--yellow)] text-black border-[var(--yellow)]' : 'bg-[var(--surface)] border-[var(--line)]'}">
+                ${m === 'QR' ? '📱 QR bancario' : '💵 Efectivo'}
+              </button>
+            `).join('')}
+          </div>
+
+          <p class="font-bold mt-5">Calificá la ejecución de ${CONFIG.tecnico}</p>
+          <div class="flex gap-2 mt-2">
+            ${[1,2,3,4,5].map(n => `
+              <button onclick="state.calificacion=${n}; render();" class="text-3xl">${n <= state.calificacion ? '⭐' : '☆'}</button>
+            `).join('')}
+          </div>
+          <div class="flex flex-wrap gap-2 mt-3">
+            ${['Puntualidad', 'Explicación clara', 'Orden y limpieza'].map(cr => {
+              const active = state.criterios.includes(cr);
+              return `<button onclick="toggleCriterio('${cr}')" class="text-xs font-bold px-3 py-1.5 rounded-full border ${active ? 'bg-[var(--yellow)] text-black border-[var(--yellow)]' : 'bg-[var(--surface)] border-[var(--line)] text-[var(--muted)]'}">${active ? '✓ ' : ''}${cr}</button>`;
+            }).join('')}
+          </div>
+
+          <button onclick="finalizarServicio('${activa.id}')" class="mt-5 w-full bg-[var(--yellow)] text-black font-black py-4 rounded-2xl">
+            ${state.calificado ? '✓ Servicio finalizado' : 'Confirmar pago y garantía'}
+          </button>
+          <a href="${urlWhatsApp(msgGarantia)}" target="_blank" rel="noopener noreferrer"
+            class="mt-3 block text-center w-full py-3 rounded-2xl bg-[var(--surface)] border border-[var(--line)] text-sm font-bold text-[var(--muted)]">
+            ¿Algo falló? Solicitar revisión de garantía ↗
+          </a>
+          ${state.calificado ? `<p class="mt-3 text-center text-sm text-green-300">Garantía de ${CONFIG.garantiaDias} días activada para ${activa.id}.</p>` : ''}
+        `;
+      }
+
+      return `
+        ${renderHeader(true)}
+        <main class="px-4 pt-4 fade">
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-bold text-[var(--muted)]">PASO ${state.paso + 1}/5</span>
+            <div class="h-2 flex-1 bg-[var(--surface-2)] rounded-full overflow-hidden">
+              <div class="h-full bg-[var(--yellow)] transition-all" style="width:${pct}%"></div>
+            </div>
+            <span class="text-xs font-bold">${nombresPaso[state.paso]}</span>
+          </div>
+          ${contenido}
+        </main>
+      `;
+    }
+
+    function renderElectricista() {
+      const activa = getActiva();
+      let tabHtml = '';
+
+      if (state.tabTech === 'nuevas') {
+        tabHtml = `
+          <div class="space-y-3 mt-4">
+            ${state.solicitudes.map(s => `
+              <article class="bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4">
+                <div class="flex justify-between">
+                  <span class="text-xs font-black text-[var(--yellow)]">${s.id} · ${s.estado.toUpperCase()}</span>
+                  <span class="text-xs text-[var(--muted)]">${s.creado || ''}</span>
+                </div>
+                <p class="font-bold mt-2">${s.categoria}</p>
+                <p class="text-sm text-[var(--muted)] mt-1">${s.descripcion}</p>
+                <p class="text-xs text-[var(--muted)] mt-2">📍 ${s.barrio} ${s.ubicacion ? '· ' + s.ubicacion : ''}</p>
+                <button onclick="abrirCotizacion('${s.id}')" class="mt-3 w-full bg-[var(--yellow)] text-black font-black py-3 rounded-xl">
+                  Cotizar / Gestionar
+                </button>
+              </article>
+            `).join('')}
+          </div>
+        `;
+      } else if (state.tabTech === 'cotizar' && activa) {
+        tabHtml = `
+          <div class="mt-4">
+            <h2 class="font-extrabold text-xl">Cotizar ${activa.id}</h2>
+            <p class="text-sm text-[var(--muted)]">${activa.barrio} · ${activa.categoria}</p>
+
+            <label class="block mt-4 text-sm font-bold">Visita + diagnóstico (Bs.)</label>
+            <input id="cotPrecio" inputmode="numeric" value="${state.cotPrecio}"
+              class="mt-1 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-xl font-black" />
+
+            <label class="block mt-3 text-sm font-bold">Tiempo de llegada (min)</label>
+            <input id="cotLlegada" inputmode="numeric" value="${state.cotLlegada}"
+              class="mt-1 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-xl font-black" />
+
+            <button onclick="guardarCotizacion('${activa.id}')" class="mt-4 w-full bg-[var(--yellow)] text-black font-black py-4 rounded-2xl">
+              Guardar cotización
+            </button>
+
+            <hr class="my-5 border-[var(--line)]" />
+            <h3 class="font-bold">Enviar presupuesto extra / repuestos</h3>
+            <input id="extraMonto" inputmode="numeric" value="${state.extraMonto}" placeholder="Monto adicional (Bs.)"
+              class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm" />
+            <textarea id="extraNota" rows="2" placeholder="Ej: Breaker térmico 20A + cambio de chicote"
+              class="mt-2 w-full bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3 text-sm">${state.extraNota}</textarea>
+            <button onclick="enviarExtra('${activa.id}')" class="mt-2 w-full bg-[var(--surface-2)] border border-[var(--yellow)] text-[var(--yellow)] font-bold py-3 rounded-xl">
+              Solicitar aprobación del cliente
+            </button>
+          </div>
+        `;
+      } else {
+        tabHtml = `
+          <div class="mt-4 space-y-3">
+            ${state.solicitudes.map(s => `
+              <div class="bg-[var(--surface)] border border-[var(--line)] rounded-3xl p-4">
+                <p class="text-xs font-black text-[var(--yellow)]">${s.id} · ${s.estado.toUpperCase()}</p>
+                <p class="font-bold mt-1">${s.categoria} · ${s.barrio}</p>
+                <p class="text-sm text-[var(--muted)]">Base: Bs. ${s.precio} ${s.extraEstado === 'aprobado' ? `+ Extra aprobado: Bs. ${s.extraMonto}` : ''}</p>
+              </div>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      return `
+        ${renderHeader(true)}
+        <main class="px-4 pt-4 fade">
+          <div class="flex items-center gap-3">
+            <div class="w-11 h-11 rounded-full bg-[var(--yellow)] text-black grid place-items-center font-black">${CONFIG.inicialTecnico}</div>
+            <div>
+              <h1 class="text-xl font-black leading-none">Hola, ${CONFIG.tecnico.split(' ')[0]}</h1>
+              <p class="text-xs text-[var(--muted)]">${CONFIG.ciudad} · ${state.solicitudes.length} solicitud(es)</p>
+            </div>
+          </div>
+
+          <div class="mt-4 grid grid-cols-3 bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-1">
+            ${[['nuevas','Nuevas'],['cotizar','Cotizar'],['trabajos','Mis trabajos']].map(([id, lbl]) => `
+              <button onclick="state.tabTech='${id}'; render();"
+                class="py-2.5 rounded-xl text-xs font-black ${state.tabTech === id ? 'bg-[var(--yellow)] text-black' : 'text-[var(--muted)]'}">${lbl}</button>
+            `).join('')}
+          </div>
+          ${tabHtml}
+        </main>
+      `;
+    }
+
+    function renderEstructura() {
+      return `
+        ${renderHeader(true)}
+        <main class="px-4 pt-4 fade">
+          <h1 class="text-[28px] font-black leading-tight">Tarifario y reglas clave</h1>
+          <p class="text-sm text-[var(--muted)]">Base operativa para ${CONFIG.ciudad} · WhatsApp 70427615.</p>
+
+          <div class="mt-4 overflow-hidden rounded-3xl border border-[var(--line)]">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="bg-[var(--surface-2)] text-left">
+                  <th class="p-3">Servicio</th>
+                  <th class="p-3 text-right">Precio</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${TARIFARIO.map(([serv, pre]) => `
+                  <tr class="border-t border-[var(--line)] bg-[var(--surface)]">
+                    <td class="p-3 font-semibold">${serv}</td>
+                    <td class="p-3 text-right font-black text-[var(--yellow)]">${pre}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+
+          <h2 class="font-extrabold mt-6">Reglas operativas</h2>
+          <ul class="mt-3 space-y-2 text-sm">
+            <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ Precio de visita unificado: Bs. ${CONFIG.precioVisitaBase}.</li>
+            <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ Todo trabajo extra o repuesto se aprueba antes de ejecutar.</li>
+            <li class="bg-[var(--surface)] border border-[var(--line)] rounded-2xl p-3">✓ Garantía de ${CONFIG.garantiaDias} días sobre la mano de obra realizada.</li>
+          </ul>
+        </main>
+      `;
+    }
+
+    function accionVolver() {
+      if (state.vista === 'cliente' && state.paso > 0) {
+        state.paso -= 1;
+        render();
+      } else {
+        setVista('inicio', 0);
+      }
+    }
+
+    function crearSolicitudCliente() {
+      const desc = document.getElementById('inpDesc').value.trim();
+      const barrio = document.getElementById('inpBarrio').value;
+      const ubicacion = document.getElementById('inpUbi').value.trim();
+      const telefono = document.getElementById('inpTel').value.trim();
+      if (!desc) return mostrarAviso('Describí brevemente el problema para continuar.');
+
+      const cat = CATEGORIAS.find(c => c.id === state.categoriaId);
+      const id = 'P-' + Math.floor(300 + Math.random() * 699);
+      const nueva = {
+        id,
+        categoria: cat ? cat.title : state.categoriaId,
+        barrio,
+        ubicacion,
+        descripcion: desc,
+        telefono,
+        estado: 'nueva',
+        precio: CONFIG.precioVisitaBase,
+        llegadaMin: CONFIG.tiempoLlegadaMin,
+        extraMonto: 0,
+        extraNota: '',
+        extraEstado: 'ninguno',
+        urgente: state.categoriaId === 'corto',
+        creado: new Date().toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })
+      };
+
+      state.descripcion = desc;
+      state.barrio = barrio;
+      state.ubicacion = ubicacion;
+      state.telefono = telefono;
+      state.solicitudes.unshift(nueva);
+      state.activaId = id;
+      guardarSolicitudes(state.solicitudes);
+      state.paso = 2;
+      render();
+    }
+
+    function aceptarCotizacion(id) {
+      const s = state.solicitudes.find(x => x.id === id);
+      if (s) s.estado = 'en_camino';
+      guardarSolicitudes(state.solicitudes);
+      state.paso = 3;
+      render();
+    }
+
+    function abrirCotizacion(id) {
+      state.activaId = id;
+      const s = getActiva();
+      if (s) {
+        state.cotPrecio = String(s.precio);
+        state.cotLlegada = String(s.llegadaMin);
+      }
+      state.tabTech = 'cotizar';
+      render();
+    }
+
+    function guardarCotizacion(id) {
+      const s = state.solicitudes.find(x => x.id === id);
+      if (!s) return;
+      s.precio = Number(document.getElementById('cotPrecio').value) || CONFIG.precioVisitaBase;
+      s.llegadaMin = Number(document.getElementById('cotLlegada').value) || CONFIG.tiempoLlegadaMin;
+      s.estado = 'cotizada';
+      guardarSolicitudes(state.solicitudes);
+      mostrarAviso('Cotización actualizada.');
+    }
+
+    function enviarExtra(id) {
+      const s = state.solicitudes.find(x => x.id === id);
+      if (!s) return;
+      const monto = Number(document.getElementById('extraMonto').value) || 0;
+      const nota = document.getElementById('extraNota').value.trim();
+      if (monto <= 0 || !nota) return mostrarAviso('Indicá monto y detalle del trabajo extra.');
+      s.extraMonto = monto;
+      s.extraNota = nota;
+      s.extraEstado = 'pendiente';
+      guardarSolicitudes(state.solicitudes);
+      mostrarAviso('Presupuesto extra enviado al cliente.');
+    }
+
+    function responderExtra(id, decision) {
+      const s = state.solicitudes.find(x => x.id === id);
+      if (!s) return;
+      s.extraEstado = decision;
+      guardarSolicitudes(state.solicitudes);
+      mostrarAviso(decision === 'aprobado' ? 'Trabajo extra aprobado.' : 'Trabajo extra rechazado.');
+    }
+
+    function finalizarServicio(id) {
+      const s = state.solicitudes.find(x => x.id === id);
+      if (s) {
+        s.estado = 'finalizada';
+        s.calificacion = state.calificacion;
+        s.criterios = [...state.criterios];
+      }
+      state.calificado = true;
+      guardarSolicitudes(state.solicitudes);
+      render();
+    }
+
+    function render() {
+      let body = '';
+      if (state.vista === 'inicio') body = renderInicio();
+      else if (state.vista === 'cliente') body = renderCliente();
+      else if (state.vista === 'electricista') body = renderElectricista();
+      else body = renderEstructura();
+
+      const toast = state.aviso
+        ? `<div class="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-[var(--yellow)] text-black text-xs font-black px-4 py-2 rounded-full shadow-xl">${state.aviso}</div>`
+        : '';
+
+      document.getElementById('app').innerHTML = toast + body + renderNav();
+    }
+
+    render();
+  </script>
+</body>
+</html>
